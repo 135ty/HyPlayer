@@ -7,6 +7,8 @@ jobs:
   build:
     outputs:
       version: ${{ steps.manifest.outputs.version }}
+      x64: ${{ matrix.platform == 'x64' && steps.upload-unsigned-artifact.outputs.artifact-id || '' }}
+      arm64: ${{ matrix.platform == 'arm64' && steps.upload-unsigned-artifact.outputs.artifact-id || '' }}
     strategy:
       matrix:
         configuration: [Release]
@@ -128,8 +130,27 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: HyPlayer-Build-${{ matrix.platform }}
+        if-no-files-found: error
         path: ${{ env.Wap_Project_Directory }}\AppPackages\**\HyPlayer.Package_*.msix
 
+  notify_signing:
+    needs: build
+    uses: ./.github/workflows/Notify.yml
+    with:
+      tag: dev
+      channel: canary
+      version: ${{ needs.build.outputs.version }}
+    secrets:
+      APPRISE_PASSWORD: ${{ secrets.APPRISE_PASSWORD }}
+
+  sign:
+    needs: [build, notify_signing]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: windows-2025-vs2026
+    strategy:
+      matrix:
+        platform: [x64, arm64]
+    steps:
     - name: Code Signing
       uses: signpath/github-action-submit-signing-request@v2
       with:
@@ -137,7 +158,7 @@ jobs:
         organization-id: 'cded843b-8dbb-4711-b75a-4265b8e55a12'
         project-slug: 'HyPlayer'
         signing-policy-slug: 'release'
-        github-artifact-id: '${{ steps.upload-unsigned-artifact.outputs.artifact-id }}'
+        github-artifact-id: ${{ needs.build.outputs[matrix.platform] }}
         wait-for-completion: true
         output-artifact-directory: 'OutputArtifacts'
 
@@ -151,7 +172,7 @@ jobs:
         path: OutputArtifacts/**/HyPlayer.Package_*.msix
 
   publish:
-    needs: build
+    needs: [build, sign]
     permissions:
       contents: write
     uses: ./.github/workflows/Publish.yml
@@ -242,4 +263,14 @@ jobs:
           }
           $body = $bodyObject | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii
           $response = Invoke-WebRequest -Uri 'https://hyplayer.kengwang.com.cn/releases' -Method PUT -ContentType 'application/json' -Body $body
-    
+
+  notify_public:
+    needs: [build, publish, upload]
+    if: ${{ success() }}
+    uses: ./.github/workflows/Notify.yml
+    with:
+      tag: public
+      channel: canary
+      version: ${{ needs.build.outputs.version }}
+    secrets:
+      APPRISE_PASSWORD: ${{ secrets.APPRISE_PASSWORD }}

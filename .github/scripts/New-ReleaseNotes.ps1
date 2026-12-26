@@ -34,6 +34,7 @@ $range = if ($base) { "$base..$head" } else { $head }
 $history = if ($base) { "$repo/compare/$base...$head" } else { "$repo/commits/$head" }
 $limit = 50
 $commits = @(git log -n ($limit + 1) --format='%H%x09%s' $range --)
+$subjects = [System.Collections.Generic.List[string]]::new()
 $notes = @(
     $intro.TrimEnd()
     ''
@@ -52,8 +53,14 @@ $notes = @(
         if ($subject.Length -gt 240) {
             $subject = $subject.Substring(0, 240) + '…'
         }
+        $subjects.Add($subject)
         $subject = $subject -replace '([\\`*_{}\[\]<>~|])', '\$1'
         "- [$($sha.Substring(0, 8))]($repo/commit/$sha) $subject"
     }
 )
 $notes | Set-Content -LiteralPath release-notes.md -Encoding utf8
+
+# Capture the same range before the nightly tag moves, without build links or SHAs.
+if ($env:NIGHTLY -eq 'true') {
+    "nightly_changes=$(ConvertTo-Json -InputObject $subjects -Compress)" >> $env:GITHUB_OUTPUT
+}

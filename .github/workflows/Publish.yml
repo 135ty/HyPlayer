@@ -13,10 +13,19 @@ on:
         type: string
       changelog:
         type: string
+      latest:
+        type: boolean
+        default: false
+    outputs:
+      nightly_changes:
+        description: JSON commit subjects, unset for skipped nightly builds
+        value: ${{ jobs.publish.outputs.nightly_changes }}
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    outputs:
+      nightly_changes: ${{ steps.prepare.outputs.nightly_changes }}
     permissions:
       contents: write
     concurrency:
@@ -57,6 +66,11 @@ jobs:
           "artifacts=$($packages -join ',')" >> $env:GITHUB_OUTPUT
           ./.github/scripts/New-ReleaseNotes.ps1
 
+      # Preserve the release channel even if the draft title is edited before publication.
+      - name: Mark draft for Latest on publication
+        if: inputs.latest && env.NIGHTLY != 'true'
+        run: echo '<!-- hyplayer-latest-on-publish -->' >> release-notes.md
+
       - name: Publish both architectures
         if: steps.prepare.outputs.skip != 'true'
         uses: ncipollo/release-action@v1
@@ -66,7 +80,9 @@ jobs:
           name: ${{ inputs.title }}
           bodyFile: release-notes.md
           draft: ${{ env.NIGHTLY != 'true' }}
-          prerelease: ${{ env.NIGHTLY == 'true' }}
+          # GitHub only accepts Latest on a published, non-prerelease build.
+          prerelease: ${{ inputs.tag == 'actions-build' }}
+          makeLatest: ${{ inputs.latest && env.NIGHTLY == 'true' && 'true' || 'false' }}
           artifacts: ${{ steps.prepare.outputs.artifacts }}
           artifactErrorsFailBuild: true
           allowUpdates: true
