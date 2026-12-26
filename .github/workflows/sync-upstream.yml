@@ -17,6 +17,11 @@ jobs:
         with:
           ref: feat/nightday
           fetch-depth: 0
+          # 上游提交常含 .github/workflows 改动，默认 GITHUB_TOKEN 没有 workflows 权限，push 会被远端拒绝。
+          # 仓库 secret 需配置 SYNC_TOKEN：fine-grained PAT（对仓库授 Contents + Workflows 读写）
+          # 或 classic PAT（勾选 repo，含 workflow scope）。
+          # 未设置 SYNC_TOKEN 时退回默认 token，行为与旧版一致（推送仍会失败）。
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
 
       - name: Sync with upstream
         run: |
